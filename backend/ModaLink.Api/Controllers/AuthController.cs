@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using System.IdentityModel.Tokens.Jwt;
@@ -21,12 +22,14 @@ public class AuthController : ControllerBase
         _configuration = configuration;
     }
 
-    // 🔐 REGISTER
+    // 🔐 REGISTER (somente Administrador)
     [HttpPost("register")]
+    [Authorize(Roles = "Administrador")]
+    [EnableRateLimiting("auth")]
     public async Task<IActionResult> Register(RegisterDto dto)
     {
         if (await _context.Users.AnyAsync(x => x.Email == dto.Email))
-            return BadRequest("Email já registrado");
+            return BadRequest(new { message = "Email já registrado" });
 
         var user = new User
         {
@@ -47,20 +50,22 @@ public class AuthController : ControllerBase
 
     // 🔐 LOGIN
     [HttpPost("login")]
+    [EnableRateLimiting("auth")]
     public async Task<IActionResult> Login(LoginDto dto)
     {
         var user = await _context.Users
             .FirstOrDefaultAsync(x => x.Email == dto.Email);
 
         if (user == null)
-            return BadRequest(new { message ="Usuário não encontrado"});
-        if(!user.IsActive)
-            return BadRequest(new { message = "Usuário inativo" });
+            return BadRequest(new { message = "Email ou senha inválidos" });
 
         var senhaValida = BCrypt.Net.BCrypt.Verify(dto.Password, user.PasswordHash);
 
         if (!senhaValida)
-            return BadRequest(new { message = "Email ou senha inválidos"});
+            return BadRequest(new { message = "Email ou senha inválidos" });
+
+        if (!user.IsActive)
+            return BadRequest(new { message = "Usuário inativo" });
 
         var token = GenerateJwtToken(user);
 
@@ -160,12 +165,16 @@ public class AuthController : ControllerBase
         if (await _context.Users.AnyAsync(x => x.Email == dto.Email))
             return BadRequest(new { message = "Email ja registrado" });
 
+        var role = string.IsNullOrWhiteSpace(dto.Role) ? "Vendedor" : dto.Role.Trim();
+        if (role != "Administrador" && role != "Vendedor" && role != "Operador")
+            return BadRequest(new { message = "Perfil inválido" });
+
         var user = new User
         {
             Name = dto.Name,
             Email = dto.Email,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password),
-            Role = dto.Role ?? "Vendedor",
+            Role = role,
             IsActive = true,
             CreatedAt = DateTime.UtcNow
         };
@@ -198,11 +207,15 @@ public class AuthController : ControllerBase
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
 
+        var expirationHours = _configuration.GetValue<double?>("Jwt:ExpirationHours") ?? 2;
+        if (expirationHours <= 0)
+            expirationHours = 2;
+
         var token = new JwtSecurityToken(
             issuer: _configuration["Jwt:Issuer"],
             audience: _configuration["Jwt:Audience"],
             claims: claims,
-            expires: DateTime.UtcNow.AddDays(7),
+            expires: DateTime.UtcNow.AddHours(expirationHours),
             signingCredentials: creds
         );
 

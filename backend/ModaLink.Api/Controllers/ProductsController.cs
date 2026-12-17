@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using ModaLink.Api.Data;
 using ModaLink.Api.Models;
@@ -24,26 +25,18 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize]
+    [Authorize(Roles = "Administrador,Vendedor")]
     public async Task<IActionResult> Create([FromForm] ProductCreateDto dto)
     {
         string? imageUrl = null;
 
         if (dto.Image != null)
         {
-            var folder = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot/uploads");
-            if (!Directory.Exists(folder))
-                Directory.CreateDirectory(folder);
+            var imageError = ValidateImage(dto.Image);
+            if (imageError != null)
+                return BadRequest(new { message = imageError });
 
-            var filename = Guid.NewGuid().ToString() + Path.GetExtension(dto.Image.FileName);
-            var path = Path.Combine(folder, filename);
-
-            using (var stream = new FileStream(path, FileMode.Create))
-            {
-                await dto.Image.CopyToAsync(stream);
-            }
-
-            imageUrl = "/uploads/" + filename;
+            imageUrl = await SaveImageAsync(dto.Image);
         }
 
         var product = new Product
@@ -75,7 +68,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPut("{id}")]
-    [Authorize]
+    [Authorize(Roles = "Administrador,Vendedor")]
     public async Task<IActionResult> Update(int id, [FromForm] ProductCreateDto dto)
     {
         var product = await _context.Products.FindAsync(id);
@@ -91,19 +84,11 @@ public class ProductsController : ControllerBase
 
         if (dto.Image != null)
         {
-            var folder = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot/uploads");
-            if (!Directory.Exists(folder))
-                Directory.CreateDirectory(folder);
+            var imageError = ValidateImage(dto.Image);
+            if (imageError != null)
+                return BadRequest(new { message = imageError });
 
-            var filename = Guid.NewGuid().ToString() + Path.GetExtension(dto.Image.FileName);
-            var path = Path.Combine(folder, filename);
-
-            using (var stream = new FileStream(path, FileMode.Create))
-            {
-                await dto.Image.CopyToAsync(stream);
-            }
-
-            product.ImageUrl = "/uploads/" + filename;
+            product.ImageUrl = await SaveImageAsync(dto.Image);
         }
 
         await _context.SaveChangesAsync();
@@ -111,7 +96,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpDelete("{id}")]
-    [Authorize]
+    [Authorize(Roles = "Administrador")]
     public async Task<IActionResult> Delete(int id)
     {
         var product = await _context.Products.FindAsync(id);
@@ -133,5 +118,42 @@ public class ProductsController : ControllerBase
         }
 
         return Ok(new { message = "Produto removido" });
+    }
+
+    private static readonly string[] AllowedImageExtensions = [".jpg", ".jpeg", ".png", ".webp"];
+    private static readonly string[] AllowedImageContentTypes = ["image/jpeg", "image/png", "image/webp"];
+    private const long MaxImageSizeBytes = 5 * 1024 * 1024;
+
+    private static string? ValidateImage(IFormFile image)
+    {
+        if (image.Length <= 0)
+            return "Arquivo de imagem vazio";
+
+        if (image.Length > MaxImageSizeBytes)
+            return "Imagem muito grande (máximo 5 MB)";
+
+        var extension = Path.GetExtension(image.FileName).ToLowerInvariant();
+        if (!AllowedImageExtensions.Contains(extension))
+            return "Formato de imagem inválido. Use JPG, PNG ou WEBP";
+
+        if (!AllowedImageContentTypes.Contains(image.ContentType.ToLowerInvariant()))
+            return "Tipo de imagem inválido";
+
+        return null;
+    }
+
+    private static async Task<string> SaveImageAsync(IFormFile image)
+    {
+        var folder = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot/uploads");
+        if (!Directory.Exists(folder))
+            Directory.CreateDirectory(folder);
+
+        var filename = Guid.NewGuid().ToString() + Path.GetExtension(image.FileName).ToLowerInvariant();
+        var path = Path.Combine(folder, filename);
+
+        using var stream = new FileStream(path, FileMode.Create);
+        await image.CopyToAsync(stream);
+
+        return "/uploads/" + filename;
     }
 }

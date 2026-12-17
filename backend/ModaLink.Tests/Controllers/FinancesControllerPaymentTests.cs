@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using ModaLink.Api.Data;
 using ModaLink.Api.Models;
+using ModaLink.Api.Services;
 using ModaLink.Tests.Helpers;
 
 namespace ModaLink.Tests.Controllers;
@@ -101,6 +102,56 @@ public sealed class FinancesControllerPaymentTests
         Assert.Empty(await env.Context.Payments.ToListAsync());
     }
 
+    [Fact]
+    public async Task PayInstallment_PedidoCanceladoRetornaConflict()
+    {
+        using var env = new FinanceTestContext();
+        var installment = await env.SeedInstallmentAsync("Cancelled");
+
+        var result = await env.Controller.PayInstallment(
+            installment.Id,
+            new PayInstallmentDto { Amount = 40m, Method = "Pix" });
+
+        Assert.IsType<ConflictObjectResult>(result);
+        Assert.Empty(await env.Context.Payments.ToListAsync());
+    }
+
+    [Fact]
+    public async Task GetReceivable_PedidoCanceladoNaoAparece()
+    {
+        using var env = new FinanceTestContext();
+        await env.SeedInstallmentAsync("Cancelled");
+
+        var receivable = Assert.IsType<OkObjectResult>(await env.Controller.GetReceivable());
+        var total = receivable.Value!.GetType().GetProperty("totalReceivable")!.GetValue(receivable.Value);
+        var items = receivable.Value.GetType().GetProperty("items")!.GetValue(receivable.Value) as System.Collections.IEnumerable;
+
+        Assert.Equal(0m, total);
+        Assert.NotNull(items);
+        Assert.Empty(items!);
+    }
+
+    [Fact]
+    public async Task PayInstallment_ComIdempotencyKeyNaoDuplicaPagamento()
+    {
+        using var env = new FinanceTestContext();
+        var installment = await env.SeedInstallmentAsync();
+        env.Controller.HttpContext.Request.Headers["Idempotency-Key"] = "pagamento-1";
+
+        var first = await env.Controller.PayInstallment(
+            installment.Id,
+            new PayInstallmentDto { Amount = 40m, Method = "Pix" });
+        var second = await env.Controller.PayInstallment(
+            installment.Id,
+            new PayInstallmentDto { Amount = 40m, Method = "Pix" });
+
+        Assert.IsType<OkObjectResult>(first);
+        Assert.IsType<OkObjectResult>(second);
+        var payments = await env.Context.Payments.ToListAsync();
+        Assert.Single(payments);
+        Assert.Equal("pagamento-1", payments[0].IdempotencyKey);
+    }
+
     private sealed class FinanceTestContext : IDisposable
     {
         private readonly SqliteConnection _connection = new("DataSource=:memory:");
@@ -131,11 +182,11 @@ public sealed class FinancesControllerPaymentTests
                 OpenedAt = DateTime.UtcNow
             });
             Context.SaveChanges();
-            Controller = new FinancesController(Context);
+            Controller = new FinancesController(Context, new OrderStatusService(Context));
             FakeUserHelper.AttachUser(Controller);
         }
 
-        public async Task<Installment> SeedInstallmentAsync()
+        public async Task<Installment> SeedInstallmentAsync(string orderStatus = "Pending")
         {
             var customer = new Customer { Name = "Cliente", Active = true };
             var order = new Order
@@ -143,7 +194,7 @@ public sealed class FinancesControllerPaymentTests
                 Customer = customer,
                 PaymentMethod = "Crediário",
                 Total = 100m,
-                Status = "Pending",
+                Status = orderStatus,
                 InstallmentCount = 1
             };
             var installment = new Installment

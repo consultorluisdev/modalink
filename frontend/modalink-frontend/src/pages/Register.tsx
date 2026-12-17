@@ -36,8 +36,11 @@ export const Register: React.FC = () => {
             state: {message: "Cadastro realizado com sucesso! Faça login."}
            });
         } catch (err: unknown) {
-            const axiosError = err as AxiosError<{ message: string }>;
-            setError(axiosError.response?.data?.message || "Erro ao cadastrar");
+            const axiosError = err as AxiosError<string | { message?: string }>;
+            const data = axiosError.response?.data;
+            const message =
+                typeof data === "string" ? data : data?.message;
+            setError(message || "Erro ao cadastrar. Verifique os dados e tente novamente.");
         } finally {
             setLoading(false);
         }

@@ -23,7 +23,7 @@ public class OrderStatusService
             return;
 
         order.Status = order.Installments.Count == 0 ||
-                       order.Installments.All(i => i.IsPaid)
+                       order.Installments.All(i => i.IsPaid || (i.PaidAmount ?? 0m) >= i.Amount)
             ? OrderStatuses.Paid
             : OrderStatuses.Pending;
     }

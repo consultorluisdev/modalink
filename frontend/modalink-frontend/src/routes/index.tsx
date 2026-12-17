@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useNavigate } from "react-router-dom";
 import Login from "../pages/Login";
-import { Register } from "../pages/Register";
 import { Dashboard } from "../pages/Dashboard";
 import PrivateRoute from "../components/PrivateRoute";
 import Products from "../pages/Products";
@@ -63,7 +62,6 @@ function LoginRoute() {
   return (
     <Login
       onLogin={handleLogin}
-      onRegister={() => navigate("/register")}
       loading={loading}
       error={error}
     />
@@ -75,7 +73,7 @@ export default function AppRoutes() {
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<LoginRoute />} />
-        <Route path="/register" element={<Register />} />
+        <Route path="/register" element={<Navigate to="/login" replace />} />
         <Route path="/loja-online" element={<LojaOnline />} />
 
         <Route element={<ProtectedLayout />}>

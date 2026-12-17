@@ -26,8 +26,22 @@ public class AppDbContext : DbContext
             entity.Property(p => p.Price).HasPrecision(18, 2);
         });
 
+        modelBuilder.Entity<User>(entity =>
+        {
+            entity.HasIndex(u => u.Email).IsUnique();
+        });
+
+        modelBuilder.Entity<Customer>(entity =>
+        {
+            entity.HasIndex(c => c.Email)
+                .IsUnique()
+                .HasFilter("\"Email\" IS NOT NULL AND \"Email\" <> ''");
+        });
+
         modelBuilder.Entity<Order>(entity =>
         {
+            entity.HasIndex(o => o.CreatedAt);
+            entity.HasIndex(o => o.Status);
             entity.Property(o => o.Subtotal).HasPrecision(18, 2);
             entity.Property(o => o.Discount).HasPrecision(18, 2);
             entity.Property(o => o.Total).HasPrecision(18, 2);
@@ -61,6 +75,8 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<Installment>(entity =>
         {
+            entity.HasIndex(i => i.DueDate);
+            entity.HasIndex(i => i.IsPaid);
             entity.Property(i => i.Amount).HasPrecision(18, 2);
             entity.Property(i => i.PaidAmount).HasPrecision(18, 2);
             entity.HasOne(i => i.Order)

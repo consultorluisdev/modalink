@@ -16,6 +16,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Store,
+  ShoppingBag,
   DollarSign,
   Banknote,
   ChevronDown,
@@ -33,6 +34,7 @@ const menuItems = [
   { path: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { path: "/vendas/nova", label: "PDV", icon: PlusCircle },
   { path: "/produtos", label: "Estoque", icon: Package },
+  { path: "/catalogo", label: "Catálogo", icon: ShoppingBag },
   { path: "/pedidos", label: "Pedidos", icon: ShoppingCart },
   { path: "/clientes", label: "Clientes", icon: Users },
   { path: "/financeiro", label: "Financeiro", icon: DollarSign },
@@ -43,10 +45,13 @@ const menuItems = [
 ]
 
 export default function SideBar({ isOpen, setIsOpen, collapsed, onToggleCollapse }: SideBarProps) {
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
   const { pathname } = useLocation();
   const isStoreSectionActive = pathname === "/gestor-loja-online" || pathname === "/loja-online";
   const [storeExpanded, setStoreExpanded] = useState(isStoreSectionActive);
+  const visibleMenuItems = menuItems.filter(
+    (item) => item.path !== "/configuracoes" || user?.role === "Administrador"
+  );
 
   useEffect(() => {
     if (isStoreSectionActive) setStoreExpanded(true);
@@ -84,7 +89,7 @@ export default function SideBar({ isOpen, setIsOpen, collapsed, onToggleCollapse
 
           {!collapsed && <p className="px-5 pb-2 pt-5 text-[10px] font-bold uppercase tracking-[0.16em] text-purple-200/45">Menu principal</p>}
           <nav className={`flex-1 px-3 ${collapsed ? "py-4" : "pb-4"} space-y-1 overflow-y-auto`}>
-            {menuItems.map((item) => (
+            {visibleMenuItems.map((item) => (
               <div key={item.path}>
                 <NavLink
                   to={item.path}

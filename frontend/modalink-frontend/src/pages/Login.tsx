@@ -140,16 +140,18 @@ export default function Login({
               </button>
             </form>
 
-            <p className="mt-7 text-center text-sm text-[#76677e]">
-              Não tem uma conta?{' '}
-              <button
-                type="button"
-                onClick={onRegister}
-                className="font-bold text-[#6d24d5] hover:text-[#4d16a8]"
-              >
-                Registre-se
-              </button>
-            </p>
+            {onRegister && (
+              <p className="mt-7 text-center text-sm text-[#76677e]">
+                Não tem uma conta?{' '}
+                <button
+                  type="button"
+                  onClick={onRegister}
+                  className="font-bold text-[#6d24d5] hover:text-[#4d16a8]"
+                >
+                  Registre-se
+                </button>
+              </p>
+            )}
           </div>
         </section>
       </div>
