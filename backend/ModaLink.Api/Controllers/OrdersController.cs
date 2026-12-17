@@ -52,62 +52,62 @@ public class OrdersController : ControllerBase
 
     [HttpGet("stats")]
     public async Task<IActionResult> GetStats()
-       {
-           var ordersQuery = _context.Orders
-               .AsNoTracking()
-               .Where(o => o.Status != OrderStatuses.Cancelled);
+    {
+        var ordersQuery = _context.Orders
+            .AsNoTracking()
+            .Where(o => o.Status != OrderStatuses.Cancelled);
 
-           var totalSales = await ordersQuery.SumAsync(o =>
-               o.TotalWithInterest == null
-                   ? o.Total
-                   : (o.DownPayment ?? 0m) + o.TotalWithInterest.Value);
+        var totalSales = await ordersQuery.SumAsync(o =>
+            o.TotalWithInterest == null
+                ? o.Total
+                : (o.DownPayment ?? 0m) + o.TotalWithInterest.Value);
 
-           var totalOrders = await ordersQuery.CountAsync();
-           var totalCustomers = await ordersQuery
-               .Where(o => o.CustomerId != null)
-               .Select(o => o.CustomerId)
-               .Distinct()
-               .CountAsync();
-           var totalProductsCount = await _context.Products.CountAsync();
+        var totalOrders = await ordersQuery.CountAsync();
+        var totalCustomers = await ordersQuery
+            .Where(o => o.CustomerId != null)
+            .Select(o => o.CustomerId)
+            .Distinct()
+            .CountAsync();
+        var totalProductsCount = await _context.Products.CountAsync();
 
-           var recentOrders = await ordersQuery
-               .OrderByDescending(o => o.CreatedAt)
-               .Take(5)
-               .Select(o => new
-               {
-                   o.Id,
-                   CustomerName = o.Customer != null ? o.Customer.Name : "",
-                   o.Total,
-                   o.Status,
-                   o.CreatedAt
-               })
-               .ToListAsync();
+        var recentOrders = await ordersQuery
+            .OrderByDescending(o => o.CreatedAt)
+            .Take(5)
+            .Select(o => new
+            {
+                o.Id,
+                CustomerName = o.Customer != null ? o.Customer.Name : "",
+                o.Total,
+                o.Status,
+                o.CreatedAt
+            })
+            .ToListAsync();
 
-           var topProducts = await _context.OrderItems
-               .AsNoTracking()
-               .Where(i => i.Order != null && i.Order.Status != OrderStatuses.Cancelled)
-               .GroupBy(i => new { i.ProductId, Name = i.Product != null ? i.Product.Title : "" })
-               .Select(g => new
-               {
-                   ProductName = g.Key.Name,
-                   Sales = g.Sum(i => i.Quantity),
-                   Total = g.Sum(i => i.TotalPrice),
-                   UnitPrice = g.Min(i => i.UnitPrice)
-               })
-               .OrderByDescending(p => p.Sales)
-               .Take(5)
-               .ToListAsync();
+        var topProducts = await _context.OrderItems
+            .AsNoTracking()
+            .Where(i => i.Order != null && i.Order.Status != OrderStatuses.Cancelled)
+            .GroupBy(i => new { i.ProductId, Name = i.Product != null ? i.Product.Title : "" })
+            .Select(g => new
+            {
+                ProductName = g.Key.Name,
+                Sales = g.Sum(i => i.Quantity),
+                Total = g.Sum(i => i.TotalPrice),
+                UnitPrice = g.Min(i => i.UnitPrice)
+            })
+            .OrderByDescending(p => p.Sales)
+            .Take(5)
+            .ToListAsync();
 
-           return Ok(new
-           {
-               totalSales,
-               totalOrders,
-               totalCustomers,
-               totalProducts = totalProductsCount,
-               recentOrders,
-               topProducts
-           });
-       }
+        return Ok(new
+        {
+            totalSales,
+            totalOrders,
+            totalCustomers,
+            totalProducts = totalProductsCount,
+            recentOrders,
+            topProducts
+        });
+    }
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(int id)
     {
@@ -356,7 +356,7 @@ public class OrdersController : ControllerBase
                 Status = isCredit ? OrderStatuses.Pending : OrderStatuses.Paid,
                 CreatedAt = DateTime.UtcNow,
                 InstallmentCount = isCredit ? installmentCount : null,
-                DownPayment = isCredit && downPayment > 0 ? downPayment: null,
+                DownPayment = isCredit && downPayment > 0 ? downPayment : null,
                 InterestRate = isCredit ? interestRate : null,
                 FinancedAmount = financed,
                 InterestAmount = interest,
