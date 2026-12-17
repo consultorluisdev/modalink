@@ -29,23 +29,44 @@ public class ReportsController : ControllerBase
             _ => now.AddMonths(-1)
         };
 
-        var orders = await _context.Orders
-            .Where(o => o.CreatedAt >= fromDate && o.Status != OrderStatuses.Cancelled)
-            .ToListAsync();
+        var ordersQuery = _context.Orders
+            .AsNoTracking()
+            .Where(o => o.CreatedAt >= fromDate && o.Status != OrderStatuses.Cancelled);
 
-        var totalVendido = orders.Sum(o => o.Total);
-        var vendasPorPeriodo = orders
-            .GroupBy(o => o.CreatedAt.ToString("yyyy-MM"))
+        // Regra contábil: à vista = Total; crediário = entrada + total financiado com juros.
+        var totalVendido = await ordersQuery.SumAsync(o =>
+            o.TotalWithInterest == null
+                ? o.Total
+                : (o.DownPayment ?? 0m) + o.TotalWithInterest.Value);
+
+        var vendasPorPeriodoRaw = await ordersQuery
+            .GroupBy(o => new { o.CreatedAt.Year, o.CreatedAt.Month })
             .Select(g => new
             {
-                mes = g.Key,
-                valor = g.Sum(o => o.Total)
+                g.Key.Year,
+                g.Key.Month,
+                valor = g.Sum(o =>
+                    o.TotalWithInterest == null
+                        ? o.Total
+                        : (o.DownPayment ?? 0m) + o.TotalWithInterest.Value)
             })
-            .OrderBy(x => x.mes)
+            .OrderBy(x => x.Year)
+            .ThenBy(x => x.Month)
+            .ToListAsync();
+
+        var vendasPorPeriodo = vendasPorPeriodoRaw
+            .Select(x => new
+            {
+                mes = $"{x.Year:D4}-{x.Month:D2}",
+                valor = x.valor
+            })
             .ToList();
 
         var topProducts = await _context.OrderItems
-            .Where(i => i.Order!.CreatedAt >= fromDate && i.Order.Status != OrderStatuses.Cancelled)
+            .AsNoTracking()
+            .Where(i => i.Order != null
+                        && i.Order.CreatedAt >= fromDate
+                        && i.Order.Status != OrderStatuses.Cancelled)
             .GroupBy(i => new { i.ProductId, Name = i.Product!.Title })
             .Select(g => new
             {
@@ -71,13 +92,16 @@ public class ReportsController : ControllerBase
         var now = DateTime.UtcNow;
         var monthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
 
-        var salesThisMonth = await _context.Orders
-            .Where(o => o.CreatedAt >= monthStart && o.Status != OrderStatuses.Cancelled)
-            .SumAsync(o => o.Total);
+        var monthOrders = _context.Orders
+            .AsNoTracking()
+            .Where(o => o.CreatedAt >= monthStart && o.Status != OrderStatuses.Cancelled);
 
-        var ordersThisMonth = await _context.Orders
-            .Where(o => o.CreatedAt >= monthStart && o.Status != OrderStatuses.Cancelled)
-            .CountAsync();
+        var salesThisMonth = await monthOrders.SumAsync(o =>
+            o.TotalWithInterest == null
+                ? o.Total
+                : (o.DownPayment ?? 0m) + o.TotalWithInterest.Value);
+
+        var ordersThisMonth = await monthOrders.CountAsync();
 
         var totalProducts = await _context.Products.CountAsync();
         var totalCustomers = await _context.Customers.CountAsync();

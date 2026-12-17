@@ -52,57 +52,62 @@ public class OrdersController : ControllerBase
 
     [HttpGet("stats")]
     public async Task<IActionResult> GetStats()
-    {
-        var orders = await _context.Orders
-            .Where(o => o.Status != OrderStatuses.Cancelled)
-            .Include(o => o.Customer)
-            .Include(o => o.Items)
-            .ThenInclude(i => i.Product)
-            .ToListAsync();
+       {
+           var ordersQuery = _context.Orders
+               .AsNoTracking()
+               .Where(o => o.Status != OrderStatuses.Cancelled);
 
-        var totalSales = orders.Sum(o => o.Total);
-        var totalOrders = orders.Count;
-        var totalCustomers = orders.Select(o => o.CustomerId).Distinct().Count();
-        var totalProductsCount = await _context.Products.CountAsync();
+           var totalSales = await ordersQuery.SumAsync(o =>
+               o.TotalWithInterest == null
+                   ? o.Total
+                   : (o.DownPayment ?? 0m) + o.TotalWithInterest.Value);
 
-        var recentOrders = orders
-            .OrderByDescending(o => o.CreatedAt)
-            .Take(5)
-            .Select(o => new
-            {
-                o.Id,
-                CustomerName = o.Customer != null ? o.Customer.Name : "",
-                o.Total,
-                o.Status,
-                o.CreatedAt
-            })
-            .ToList();
+           var totalOrders = await ordersQuery.CountAsync();
+           var totalCustomers = await ordersQuery
+               .Where(o => o.CustomerId != null)
+               .Select(o => o.CustomerId)
+               .Distinct()
+               .CountAsync();
+           var totalProductsCount = await _context.Products.CountAsync();
 
-        var topProducts = orders
-            .SelectMany(o => o.Items)
-            .GroupBy(i => new { ProductId = i.ProductId, Name = i.Product != null ? i.Product.Title : "" })
-            .Select(g => new
-            {
-                ProductName = g.Key.Name,
-                Sales = g.Sum(i => i.Quantity),
-                Total = g.Sum(i => i.TotalPrice),
-                UnitPrice = g.First().UnitPrice
-            })
-            .OrderByDescending(p => p.Sales)
-            .Take(5)
-            .ToList();
+           var recentOrders = await ordersQuery
+               .OrderByDescending(o => o.CreatedAt)
+               .Take(5)
+               .Select(o => new
+               {
+                   o.Id,
+                   CustomerName = o.Customer != null ? o.Customer.Name : "",
+                   o.Total,
+                   o.Status,
+                   o.CreatedAt
+               })
+               .ToListAsync();
 
-        return Ok(new
-        {
-            totalSales,
-            totalOrders,
-            totalCustomers,
-            totalProducts = totalProductsCount,
-            recentOrders,
-            topProducts
-        });
-    }
+           var topProducts = await _context.OrderItems
+               .AsNoTracking()
+               .Where(i => i.Order != null && i.Order.Status != OrderStatuses.Cancelled)
+               .GroupBy(i => new { i.ProductId, Name = i.Product != null ? i.Product.Title : "" })
+               .Select(g => new
+               {
+                   ProductName = g.Key.Name,
+                   Sales = g.Sum(i => i.Quantity),
+                   Total = g.Sum(i => i.TotalPrice),
+                   UnitPrice = g.Min(i => i.UnitPrice)
+               })
+               .OrderByDescending(p => p.Sales)
+               .Take(5)
+               .ToListAsync();
 
+           return Ok(new
+           {
+               totalSales,
+               totalOrders,
+               totalCustomers,
+               totalProducts = totalProductsCount,
+               recentOrders,
+               topProducts
+           });
+       }
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(int id)
     {
