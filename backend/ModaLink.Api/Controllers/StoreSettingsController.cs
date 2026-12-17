@@ -34,7 +34,8 @@ public class StoreSettingsController : ControllerBase
     }
 
     [HttpPut]
-    public async Task<IActionResult> Update(StoreSetting dto)
+    [Authorize(Roles = "Administrador")]
+    public async Task<IActionResult> Update(StoreSettingDto dto)
     {
         var settings = await _context.StoreSettings.FirstOrDefaultAsync();
         if (settings == null)

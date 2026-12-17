@@ -50,7 +50,7 @@ public class CustomersController : ControllerBase
                     .Where(o => o.Status != OrderStatuses.Cancelled)
                     .SelectMany(o => o.Installments)
                     .Where(i => !i.IsPaid)
-                    .Sum(i => i.Amount)
+                    .Sum(i => i.Amount - (i.PaidAmount ?? 0m))
             })
             .ToListAsync();
 
@@ -75,7 +75,7 @@ public class CustomersController : ControllerBase
         var totalOwed = activeOrders
             .SelectMany(o => o.Installments)
             .Where(i => !i.IsPaid)
-            .Sum(i => i.Amount);
+            .Sum(i => Math.Max(0m, i.Amount - (i.PaidAmount ?? 0m)));
 
         var totalSpent = activeOrders.Sum(o => o.Total);
 
@@ -127,6 +127,7 @@ public class CustomersController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = "Administrador,Vendedor")]
     public async Task<IActionResult> Create(CreateCustomerDto dto)
     {
         var customer = new Customer
@@ -150,6 +151,7 @@ public class CustomersController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Roles = "Administrador,Vendedor")]
     public async Task<IActionResult> Update(int id, CreateCustomerDto dto)
     {
         var customer = await _context.Customers.FindAsync(id);
@@ -203,16 +205,4 @@ public class CustomersController : ControllerBase
         return Ok(new { id = customer.Id, active = true, message = "Cliente reativado" });
 
     }
-}
-
-public class CreateCustomerDto
-{
-    public string Name { get; set; } = string.Empty;
-    public string? Email { get; set; }
-    public string? Phone { get; set; }
-    public string? WhatsApp { get; set; }
-    public string? Instagram { get; set; }
-    public DateTime? BirthDate { get; set; }
-    public string? Notes { get; set; }
-    public decimal? CreditLimit { get; set; }
 }

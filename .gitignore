@@ -4,13 +4,16 @@
 !.env.example
 
 # Backend build artifacts
-backend/ModaLink.Api/bin/
-backend/ModaLink.Api/obj/
+**/bin/
+**/obj/
 backend/ModaLink.Api/wwwroot/
 
 # Frontend
-frontend/modalink-frontend/node_modules/
+**/node_modules/
 frontend/modalink-frontend/dist/
+
+# Mobile
+mobile/modalink-mobile/.expo/
 
 # .NET
 *.user

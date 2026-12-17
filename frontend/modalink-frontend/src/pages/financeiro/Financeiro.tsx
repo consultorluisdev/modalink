@@ -25,8 +25,19 @@ function formatCurrency(value: number): string {
   });
 }
 
+function toDateKey(value: string): string | null {
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(value);
+  if (match) return match[1];
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 function formatDate(value: string): string {
-  const date = value.includes('T') ? new Date(value) : new Date(`${value}T12:00:00`);
+  const dateKey = toDateKey(value);
+  const date = dateKey ? new Date(`${dateKey}T12:00:00`) : new Date(value);
 
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('pt-BR');
 }
@@ -34,13 +45,13 @@ function formatDate(value: string): string {
 function isItemOverdue(item: ReceivableItem): boolean {
   if (item.isPaid) return false;
 
-  const dueDate = new Date(item.dueDate);
-  const today = new Date();
+  const dueDateKey = toDateKey(item.dueDate);
+  if (!dueDateKey) return false;
 
-  dueDate.setHours(0, 0, 0, 0);
-  today.setHours(0, 0, 0, 0);
+  const now = new Date();
+  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
-  return dueDate < today;
+  return dueDateKey < todayKey;
 }
 
 export default function Financeiro() {

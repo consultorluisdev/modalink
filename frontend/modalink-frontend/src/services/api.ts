@@ -1,11 +1,11 @@
 import axios from "axios";
 
+// Usa o proxy do Vite/servidor (`/api`), evitando CORS e funcionando de
+// qualquer host/IP. Se VITE_API_URL for definido, aponta direto para ele.
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL
     ? `${String(import.meta.env.VITE_API_URL).replace(/\/$/, "")}/api`
-    : import.meta.env.DEV
-      ? `http://${window.location.hostname}:5020/api`
-      : "/api",
+    : "/api",
 });
 
 api.interceptors.request.use((config) => {

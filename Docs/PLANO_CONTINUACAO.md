@@ -1,64 +1,81 @@
-# Tarefas — próxima sessão
+# Tarefas — ModaLink
 
-> Salvo em 17/11/2026. Retomar daqui.
-> **Plano detalhado da Fase 1 (P0):** `Docs/PLANO_EXECUCAO_FASE_1.md` (criado em 18/11/2026).
+> Atualizado em 17/12/2026. Retomar daqui.
+> **Plano detalhado/handoff:** `/home/luislopes/.opencode/plan/PLANO_FINALIZACAO_MODALINK.md`
 
-## Estado atual
-- Fase 0 concluída e commitada (`e41f68a8`):
-  - `using ModaLink.Api.Data;` restaurado em `FinancesController.cs` (build voltou a compilar).
-  - P0-03: `PayInstallment` simplificado + `Include(Order)` em `UnpayInstallment`.
-  - P0-01 parcial: `ProductsController.Delete` retorna 409 se produto tem vendas.
-  - `dotnet build` = 0 erros / 0 avisos.
-- Auditorias de referência:
-  - `Docs/AUDITORIA_FLUXO_VENDAS_FINANCEIRO.md` (P0-01..P0-07)
-  - `Docs/AUDITORIA_MODALINK.md` (P0-1..P0-17)
-- **18/11/2026 — schema reconciliado:** o banco já tinha `20261113125223_FixProductDeleteBehavior` e `20261113130537_AddOrderFinancialsAndPayments` aplicadas (build de 13/11). As migrations foram recuperadas por decompilação do DLL do container; modelo/snapshot alinhados (`has-pending-model-changes` limpo). **P0-01 concluído**; schema de `Payment` + campos financeiros pronto — falta a lógica nos controllers.
+## Decisões arquiteturais (16/12/2026)
+- **ModaLink:** finalizar agora como **single-tenant (uma loja)**; multi-tenancy não entra neste projeto.
+- **Próximos sistemas:** todos serão **multi-tenant desde o início** (isolamento por tenant obrigatório desde o dia 1).
+- **Registro público:** fechado — somente `Administrador` cria usuários.
+- **Catálogo público:** `/loja-online` com carrinho + pedido via WhatsApp (sem gateway).
 
-## Decisões pendentes (com default recomendado)
-1. Escopo "finalizar tudo": só P0 do fluxo + regressões frontend (recomendado). Multi-tenancy = épico separado.
-2. P0-02 `Unpay`: registrar estorno (recomendado) em vez de apagar histórico.
-3. P0-06: preço do item vem do banco (`Product.Price`), não do cliente (recomendado).
-4. P0-07: `POST /auth/register` restrito a Administrador (recomendado).
-5. P0-05: concorrência via `ExecuteUpdate` condicional `WHERE Stock >= qty` (recomendado).
-6. Incluir cancelamento de venda (P1-06, cenário F)? (recomendado: sim, se der tempo)
-7. `bin/obj` rastreados: restaurar (feito) ou remover do Git (`git rm -r --cached`)?
+## Concluído em 17/12/2026
 
-## Fase 1 — P0 backend (ordem)
-1. **P0-01 (concluído em 18/11)** — migration `FixProductDeleteBehavior` recuperada; FK em `Restrict`; 409 mantido.
-2. **P0-02** — `Payment` imutável + idempotência:
-   - [x] Schema: model `Payment` (InstallmentId, Amount, Method?, PaidAt, UserId?, IdempotencyKey?, ReversedAt?) + migration + backfill.
-   - [ ] `PayInstallment`: transação, insere Payment + atualiza Installment; 409 se já paga.
-   - [ ] `UnpayInstallment`: registra estorno (não apaga histórico).
-3. **P0-04** — entrada + reconciliação:
-   - [x] Schema: `FinancedAmount`, `InterestAmount`, `TotalWithInterest` + backfill (sem `DownPaymentPaidAt`; entrada via `Payment` com `InstallmentId = null`).
-   - [ ] Registrar entrada como recebimento e incluir no "recebido no mês".
-4. **P0-05** — concorrência de estoque:
-   - `ExecuteUpdateAsync` condicional dentro da transação; checar linhas afetadas; sem N+1.
-5. **P0-06** — validação:
-   - DataAnnotations em `CreateOrderDto`/`CreateOrderItemDto`.
-   - Regras: itens não vazios, qty>0, preço>0, `0<=Discount<=Subtotal`, `InstallmentCount>0` crediário, `0<=DownPayment<=Total`, juros>=0, PaymentMethod whitelist.
-6. **P0-07** — segurança:
-   - `[Authorize(Roles="Administrador")]` no register e escritas de produto/cliente/financeiro.
-   - Rate limiting auth (`AddRateLimiter`/`UseRateLimiter`).
-   - Validar `IsActive` por request (`OnTokenValidated`); usar `ExpirationHours` (hoje 7 dias fixo).
+### Backend (P0)
+- **Registro/RBAC:** `POST /auth/register` agora exige `Administrador`; escritas com roles:
+  - Produtos Create/Update `Administrador,Vendedor`; Delete `Administrador`.
+  - Clientes Create/Update `Administrador,Vendedor`.
+  - Financeiro Pay `Administrador,Vendedor`; Unpay `Administrador`.
+  - Configurações da loja Update `Administrador`.
+- **Rate limiting** `auth` (10 req/min por IP) em login e registro (`Program.cs` + `[EnableRateLimiting("auth")]`).
+- **JWT:** usa `Jwt:ExpirationHours` (default 2h) em vez de 7 dias; login com mensagem genérica; validação de role no `CreateUser`.
+- **IsActive por request:** `OnTokenValidated` consulta `Users.IsActive`; token de usuário inativo/inexistente é rejeitado.
+- **DTOs com DataAnnotations:** `ProductCreateDto`, `CreateCustomerDto` (movido para `DTOs/`), `ChangePasswordDto`, `PayInstallmentDto`, novo `StoreSettingDto` (não usa mais entidade direto).
+- **Upload de imagem:** valida extensão (jpg/jpeg/png/webp), content-type e tamanho máximo 5 MB.
+- **Financeiro:**
+  - `GetReceivable`, `GetSummary` e `GetCustomerBalance` filtram pedidos `Cancelled`.
+  - `PayInstallment`/`UnpayInstallment` bloqueiam pedido cancelado e usam `OrderStatusService.RecalculateAsync` (que agora considera `IsPaid` ou `PaidAmount >= Amount`).
+  - Idempotência via header `Idempotency-Key` (reutiliza pagamento existente; não duplica).
+  - `GetPaidAmount` corrigido (soma pagamentos não estornados com `Math.Min`).
+  - Saldo de clientes (`CustomersController`) desconta pagamento parcial (`PaidAmount`).
+- **Banco:** migration `20261217155730_AddUniqueEmailsAndIndexes` (unique `Users.Email`; unique parcial `Customers.Email`; índices `Orders.CreatedAt`, `Orders.Status`, `Installments.DueDate`, `Installments.IsPaid`). `dotnet-ef` local atualizado para 10.0.0.
+- **Testes:** `dotnet test` → **89 aprovados** (incluindo novos: pedido cancelado, idempotência, filtro de cancelados).
 
-## Fase 2 — P1 rápidos (se sobrar)
-- Índices/UNIQUE: `Orders.CreatedAt`, `Installments.DueDate/IsPaid`, `Orders.Status`, `Customers.Email`, `Users.Email`.
-- Delete de cliente com histórico → 409/soft delete.
-- Upload de imagem com MIME/tamanho.
-- `GET /orders/stats` e `/finances/receivable`: agregar no banco + paginação.
-- Constraint singleton `StoreSetting`.
+### Frontend
+- `AuthContext`: valida expiração do JWT ao carregar e a cada 30s (logout automático).
+- `Financeiro.tsx`: `isItemOverdue`/`formatDate` sem bug de fuso horário.
+- `SideBar.tsx`: item **Catálogo** (`/catalogo`) no menu; Configurações escondida para não-Administrador.
+- Rotas: `/register` redireciona para `/login`; link “Registre-se” removido do login.
+- `npm run build` passou (após corrigir permissão de `node_modules`).
 
-## Fase 3 — Frontend
-1. `SideBar.tsx:32` → `/catalogo` (regressão R1).
-2. `Reports/index.tsx:69,99` → retry/refresh real.
-3. `services/api.ts` → DEV usar `/api` (proxy Vite).
-4. Dashboard "Vendas (mês)" com filtro do mês (precisa endpoint).
-5. `orders/Orders.tsx` → debounce na busca.
-6. RBAC na UI (esconder Configurações p/ não-admin).
-7. Detalhe do pedido com parcelas; limpar `App.tsx`/TopBar; cores do `Badge`.
+### Ambiente
+- Proxy Vite/CORS corrigidos em 16/12 (frontend Docker → `http://api:8080`; `api.ts` usa `/api`).
+- Acesso na loja via Wi-Fi: `http://192.168.0.114:5173` (ou `luis-lopes.local:5173`).
+- `LojaOnline` (`/loja-online`) já faz catálogo público + carrinho + checkout WhatsApp; precisa do **telefone da loja** em Configurações → Loja.
 
-## Validação final
-- `dotnet build` (0/0) e migrations aplicadas.
-- Cenários A–G: A à vista, B crediário, C recebimento parcial, D quitação→Paid, E duplicada→409, F cancelamento, G concorrência (só 1 venda).
-- Frontend: `npx tsc --noEmit`, `npm run lint`, `npm run build`.
+## Ainda falta (P1 / deploy)
+- **Deploy público do catálogo** para compartilhar link com clientes:
+  - API + PostgreSQL em produção (Render/Railway/VPS); envs `Jwt__*`, `ConnectionStrings__DefaultConnection`/`DATABASE_URL`, `Cors__AllowedOrigins__0=<domínio do frontend>`.
+  - Frontend build estático (Vercel/Netlify) com `VITE_API_URL=https://<api>` (ou proxy `/api`).
+  - HTTPS e CORS com domínio público.
+  - Upload de imagens em storage persistente/cloud (hoje `wwwroot/uploads` some em redeploy).
+  - Link final: `https://<domínio>/loja-online`.
+- **Backend P1 (opcional):**
+  - Relatórios/Dashboard usam `Order.Total` (ignoram juros `TotalWithInterest`) — definir regra contábil.
+  - Agregações em memória/paginação: `OrdersController.GetStats`, `FinancesController`, `ProductsController.Get`, `OrdersController.Get`.
+  - `StoreSetting` sem constraint de singleton.
+  - HTTPS/`RequireHttpsMetadata` em produção.
+  - Cliente identificado por nome exato no PDV; `CreditLimit` não validado.
+  - Status legado `Completed` no banco.
+  - Upload em storage persistente.
+- **Dados/operacional:**
+  - `admin@admin.com` estava como `Vendedor`; ajustar para `Administrador` se necessário:
+    ```sql
+    UPDATE "Users" SET "Role" = 'Administrador' WHERE "Email" = 'admin@admin.com';
+    ```
+  - Fixar IP do PC no roteador (reserva DHCP) para o link Wi-Fi não mudar.
+  - Se o Wi-Fi da loja for compartilhado com clientes, considerar rede separada/visitantes (registro já fechado).
+
+## Comandos
+```bash
+# backend
+dotnet build backend/ModaLink.Api/ModaLink.Api.csproj
+dotnet test backend/ModaLink.Tests/ModaLink.Tests.csproj
+
+# frontend
+cd frontend/modalink-frontend && npm run build
+
+# docker dev
+cd docker && docker compose --env-file ../.env up -d --build api frontend
+docker logs modalink_api --tail=100
+```

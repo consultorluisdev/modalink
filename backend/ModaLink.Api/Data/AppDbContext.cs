@@ -16,6 +16,7 @@ public class AppDbContext : DbContext
     public DbSet<Payment> Payments { get; set; }
     public DbSet<CashRegister> CashRegisters { get; set; }
     public DbSet<CashExpense> CashExpenses { get; set; }
+    public DbSet<MusicConnection> MusicConnections { get; set; }
     public DbSet<StoreSetting> StoreSettings { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -25,8 +26,22 @@ public class AppDbContext : DbContext
             entity.Property(p => p.Price).HasPrecision(18, 2);
         });
 
+        modelBuilder.Entity<User>(entity =>
+        {
+            entity.HasIndex(u => u.Email).IsUnique();
+        });
+
+        modelBuilder.Entity<Customer>(entity =>
+        {
+            entity.HasIndex(c => c.Email)
+                .IsUnique()
+                .HasFilter("\"Email\" IS NOT NULL AND \"Email\" <> ''");
+        });
+
         modelBuilder.Entity<Order>(entity =>
         {
+            entity.HasIndex(o => o.CreatedAt);
+            entity.HasIndex(o => o.Status);
             entity.Property(o => o.Subtotal).HasPrecision(18, 2);
             entity.Property(o => o.Discount).HasPrecision(18, 2);
             entity.Property(o => o.Total).HasPrecision(18, 2);
@@ -60,6 +75,8 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<Installment>(entity =>
         {
+            entity.HasIndex(i => i.DueDate);
+            entity.HasIndex(i => i.IsPaid);
             entity.Property(i => i.Amount).HasPrecision(18, 2);
             entity.Property(i => i.PaidAmount).HasPrecision(18, 2);
             entity.HasOne(i => i.Order)
@@ -110,6 +127,19 @@ public class AppDbContext : DbContext
                 .WithMany(register => register.Expenses)
                 .HasForeignKey(expense => expense.CashRegisterId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MusicConnection>(entity =>
+        {
+            entity.Property(connection => connection.Provider).HasMaxLength(20);
+            entity.Property(connection => connection.ProtectedAccessToken).HasMaxLength(4096);
+            entity.Property(connection => connection.ProtectedRefreshToken).HasMaxLength(4096);
+            entity.Property(connection => connection.ExternalUserId).HasMaxLength(200);
+            entity.HasOne(connection => connection.User)
+                .WithMany()
+                .HasForeignKey(connection => connection.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(connection => new { connection.UserId, connection.Provider }).IsUnique();
         });
     }
 }
